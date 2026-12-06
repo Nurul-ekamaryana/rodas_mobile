@@ -15,6 +15,7 @@ class _LoginPetugasPageState extends State<LoginPetugasPage> {
   final _authService = AuthService();
 
   bool _isLoading = false;
+  bool _isGoogleLoading = false;
   bool _obscurePassword = true;
 
   // Palet warna sesuai desain
@@ -24,6 +25,8 @@ class _LoginPetugasPageState extends State<LoginPetugasPage> {
   static const Color _borderColor = Color(0xFFDDE3EC);
   static const Color _textMuted = Color(0xFF6B7280);
 
+  bool get _isBusy => _isLoading || _isGoogleLoading;
+
   Future<void> _submit() async {
     setState(() => _isLoading = true);
 
@@ -32,9 +35,22 @@ class _LoginPetugasPageState extends State<LoginPetugasPage> {
       password: _passwordController.text,
     );
 
-    setState(() => _isLoading = false);
     if (!mounted) return;
+    setState(() => _isLoading = false);
+    _handleLoginResult(res);
+  }
 
+  Future<void> _submitGoogle() async {
+    setState(() => _isGoogleLoading = true);
+
+    final res = await _authService.loginWithGoogle();
+
+    if (!mounted) return;
+    setState(() => _isGoogleLoading = false);
+    _handleLoginResult(res);
+  }
+
+  void _handleLoginResult(Map<String, dynamic> res) {
     if (res['success'] == true) {
       Navigator.pushReplacement(
         context,
@@ -199,6 +215,7 @@ class _LoginPetugasPageState extends State<LoginPetugasPage> {
                               const SizedBox(height: 7),
                               TextField(
                                 controller: _usernameController,
+                                enabled: !_isBusy,
                                 textInputAction: TextInputAction.next,
                                 decoration: InputDecoration(
                                   hintText: 'ID Petugas atau Username',
@@ -245,10 +262,11 @@ class _LoginPetugasPageState extends State<LoginPetugasPage> {
                               const SizedBox(height: 7),
                               TextField(
                                 controller: _passwordController,
+                                enabled: !_isBusy,
                                 obscureText: _obscurePassword,
                                 textInputAction: TextInputAction.done,
                                 onSubmitted: (_) {
-                                  if (!_isLoading) _submit();
+                                  if (!_isBusy) _submit();
                                 },
                                 decoration: InputDecoration(
                                   hintText: 'Masukkan kata sandi',
@@ -301,7 +319,7 @@ class _LoginPetugasPageState extends State<LoginPetugasPage> {
                               SizedBox(
                                 height: 48,
                                 child: ElevatedButton(
-                                  onPressed: _isLoading ? null : _submit,
+                                  onPressed: _isBusy ? null : _submit,
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: _navyDark,
                                     disabledBackgroundColor:
@@ -334,6 +352,79 @@ class _LoginPetugasPageState extends State<LoginPetugasPage> {
                                             ),
                                             SizedBox(width: 8),
                                             Icon(Icons.login, size: 18),
+                                          ],
+                                        ),
+                                ),
+                              ),
+
+                              const SizedBox(height: 16),
+
+                              // Pemisah SSO
+                              const Row(
+                                children: [
+                                  Expanded(
+                                    child: Divider(
+                                        height: 1, color: Color(0xFFEDF0F5)),
+                                  ),
+                                  Padding(
+                                    padding:
+                                        EdgeInsets.symmetric(horizontal: 12),
+                                    child: Text(
+                                      'atau',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: _textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Divider(
+                                        height: 1, color: Color(0xFFEDF0F5)),
+                                  ),
+                                ],
+                              ),
+
+                              const SizedBox(height: 16),
+
+                              // Tombol Login SSO Google
+                              SizedBox(
+                                height: 48,
+                                child: OutlinedButton(
+                                  onPressed: _isBusy ? null : _submitGoogle,
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: _navyDark,
+                                    side: const BorderSide(color: _borderColor),
+                                    backgroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                  ),
+                                  child: _isGoogleLoading
+                                      ? const SizedBox(
+                                          height: 20,
+                                          width: 20,
+                                          child: CircularProgressIndicator(
+                                            color: _navyDark,
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.g_mobiledata,
+                                              size: 26,
+                                              color: Color(0xFFDB4437),
+                                            ),
+                                            SizedBox(width: 6),
+                                            Text(
+                                              'Masuk dengan Google (SSO)',
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
                                           ],
                                         ),
                                 ),
@@ -373,9 +464,9 @@ class _LoginPetugasPageState extends State<LoginPetugasPage> {
           ),
 
           // Footer versi aplikasi
-          Padding(
-            padding: const EdgeInsets.only(bottom: 14, left: 16, right: 16),
-            child: const Text(
+          const Padding(
+            padding: EdgeInsets.only(bottom: 14, left: 16, right: 16),
+            child: Text(
               'Versi Aplikasi Lapangan 2.4 • Kementerian PUPR',
               textAlign: TextAlign.center,
               style: TextStyle(
