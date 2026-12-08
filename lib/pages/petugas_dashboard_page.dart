@@ -4,8 +4,12 @@ import '../core/theme/app_colors.dart';
 import '../services/auth_service.dart';
 import '../services/petugas_service.dart';
 import '../widgets/dashboard/dashboard_header.dart';
+import '../widgets/dashboard/modern_bottom_nav.dart';
 import 'login_petugas_page.dart';
 import 'tabs/dashboard_home_tab.dart';
+import 'tabs/laporan_tab.dart';
+import 'tabs/penugasan_tab.dart';
+import 'tabs/peta_tab.dart';
 import 'tabs/profil_tab.dart';
 
 class PetugasDashboardPage extends StatefulWidget {
@@ -29,6 +33,7 @@ class _PetugasDashboardPageState extends State<PetugasDashboardPage> {
   List<dynamic> _assignments = [];
   List<dynamic> _reports = [];
   List<dynamic> _handlings = [];
+  List<dynamic> _surveys = [];
 
   @override
   void initState() {
@@ -58,6 +63,7 @@ class _PetugasDashboardPageState extends State<PetugasDashboardPage> {
         _assignments = result['assignments'] ?? [];
         _reports = result['reports'] ?? [];
         _handlings = result['handlings'] ?? [];
+        _surveys = result['surveys'] ?? [];
       });
     } finally {
       if (mounted) setState(() => _isLoadingData = false);
@@ -73,6 +79,8 @@ class _PetugasDashboardPageState extends State<PetugasDashboardPage> {
     );
   }
 
+  List<dynamic> get _allLaporan => [..._surveys, ..._reports];
+
   int get _penugasanSelesai => _assignments.where((item) {
         final s = (item['status'] ?? item['status_tugas'] ?? '')
             .toString()
@@ -82,8 +90,18 @@ class _PetugasDashboardPageState extends State<PetugasDashboardPage> {
 
   int get _penugasanAktif => _assignments.length - _penugasanSelesai;
 
-  int get _laporanPending => _reports.where((item) {
-        final s = (item['status_verifikasi'] ?? item['status'] ?? '')
+  int get _penugasanAssignedCount => _assignments.where((item) {
+        final s = (item['status'] ?? item['status_tugas'] ?? '')
+            .toString()
+            .toLowerCase();
+        return s == 'assigned';
+      }).length;
+
+  int get _laporanPending => _allLaporan.where((item) {
+        final s = (item['verification_status'] ??
+                item['status_verifikasi'] ??
+                item['status'] ??
+                '')
             .toString()
             .toLowerCase();
         return s == 'pending' || s == 'menunggu' || s == 'menunggu_verifikasi';
@@ -95,7 +113,7 @@ class _PetugasDashboardPageState extends State<PetugasDashboardPage> {
       DashboardHomeTab(
         nama: nama,
         isLoading: _isLoadingData,
-        totalLaporan: _reports.length,
+        totalLaporan: _allLaporan.length,
         laporanPending: _laporanPending,
         penugasanAktif: _penugasanAktif,
         penugasanSelesai: _penugasanSelesai,
@@ -104,26 +122,16 @@ class _PetugasDashboardPageState extends State<PetugasDashboardPage> {
         onOpenMap: () => setState(() => _selectedIndex = 1),
         onViewReports: () => setState(() => _selectedIndex = 3),
       ),
-      const _PlaceholderTab(
-        icon: Icons.map_outlined,
-        title: 'Peta Kondisi Jalan',
-        subtitle: 'Integrasi peta GIS ruas jalan Kabupaten Subang.',
-      ),
-      _ApiListTab(
-        title: 'Penugasan Surveyor',
-        emptyText: 'Belum ada penugasan untuk akun ini.',
+      PetaTab(items: _allLaporan),
+      PenugasanTab(
         items: _assignments,
         isLoading: _isLoadingData,
         onRefresh: _loadDashboardData,
-        isAssignment: true,
       ),
-      _ApiListTab(
-        title: 'Laporan Kerusakan',
-        emptyText: 'Belum ada laporan kerusakan.',
-        items: _reports,
+      LaporanTab(
+        items: _allLaporan,
         isLoading: _isLoadingData,
         onRefresh: _loadDashboardData,
-        isAssignment: false,
       ),
       ProfilTab(
         nama: nama,
@@ -142,8 +150,9 @@ class _PetugasDashboardPageState extends State<PetugasDashboardPage> {
           children: [
             DashboardHeader(
               nama: nama,
+              notificationCount: _penugasanAssignedCount,
               onMenuTap: () => setState(() => _selectedIndex = 0),
-              onNotificationTap: () => setState(() => _selectedIndex = 3),
+              onNotificationTap: () => setState(() => _selectedIndex = 2),
               onAvatarTap: () => setState(() => _selectedIndex = 4),
             ),
             Expanded(
@@ -155,241 +164,11 @@ class _PetugasDashboardPageState extends State<PetugasDashboardPage> {
           ],
         ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
+      bottomNavigationBar: ModernBottomNav(
         currentIndex: _selectedIndex,
         onTap: (index) => setState(() => _selectedIndex = index),
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: Colors.white,
-        selectedItemColor: AppColors.navyHero,
-        unselectedItemColor: AppColors.textMuted,
-        selectedFontSize: 11,
-        unselectedFontSize: 11,
-        items: [
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.dashboard_outlined),
-            activeIcon: Icon(Icons.dashboard_rounded),
-            label: 'Dashboard',
-          ),
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.map_outlined),
-            activeIcon: Icon(Icons.map_rounded),
-            label: 'Peta',
-          ),
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.assignment_outlined),
-            activeIcon: Icon(Icons.assignment_rounded),
-            label: 'Penugasan',
-          ),
-          BottomNavigationBarItem(
-            icon: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                const Icon(Icons.description_outlined),
-                if (_reports.isNotEmpty)
-                  Positioned(
-                    top: -4,
-                    right: -6,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.orangePrimary,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '${_reports.length}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 9,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            label: 'Laporan',
-          ),
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline_rounded),
-            activeIcon: Icon(Icons.person_rounded),
-            label: 'Profil',
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ApiListTab extends StatelessWidget {
-  final String title;
-  final String emptyText;
-  final List<dynamic> items;
-  final bool isLoading;
-  final Future<void> Function() onRefresh;
-  final bool isAssignment;
-
-  const _ApiListTab({
-    required this.title,
-    required this.emptyText,
-    required this.items,
-    required this.isLoading,
-    required this.onRefresh,
-    required this.isAssignment,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (isLoading && items.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    return RefreshIndicator(
-      onRefresh: onRefresh,
-      child: items.isEmpty
-          ? ListView(
-              children: [
-                const SizedBox(height: 120),
-                Center(
-                  child: Text(
-                    emptyText,
-                    style: const TextStyle(color: AppColors.textMuted),
-                  ),
-                ),
-              ],
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: items.length + 1,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
-                    ),
-                  );
-                }
-
-                final item = items[index - 1];
-                final mainTitle = isAssignment
-                    ? (item['damage_report']?['tingkat_kerusakan'] ??
-                            item['catatan'] ??
-                            'Penugasan #${item['id']}')
-                        .toString()
-                    : (item['lokasi'] ??
-                            item['nama_ruas'] ??
-                            item['tingkat_kerusakan'] ??
-                            'Laporan #${item['id']}')
-                        .toString();
-
-                final status = (item['status'] ??
-                        item['status_tugas'] ??
-                        item['status_verifikasi'] ??
-                        '-')
-                    .toString();
-
-                final date = (item['tenggat_waktu'] ??
-                        item['created_at'] ??
-                        '')
-                    .toString();
-
-                return Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.cardBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              mainTitle,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                            if (date.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                date,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.textMuted,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      Chip(
-                        label: Text(
-                          status,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.accentBlue,
-                          ),
-                        ),
-                        backgroundColor: const Color(0xFFEFF6FF),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-    );
-  }
-}
-
-class _PlaceholderTab extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  const _PlaceholderTab({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 48, color: AppColors.navyDark),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
-            ),
-          ],
-        ),
+        assignedCount: _penugasanAssignedCount,
+        laporanCount: _allLaporan.length,
       ),
     );
   }

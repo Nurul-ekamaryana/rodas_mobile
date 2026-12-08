@@ -45,12 +45,14 @@ class PetugasService {
       _fetchList('/petugas/assignments').catchError((_) => <dynamic>[]),
       _fetchList('/petugas/reports').catchError((_) => <dynamic>[]),
       _fetchList('/petugas/road-handlings').catchError((_) => <dynamic>[]),
+      _fetchList('/petugas/surveys').catchError((_) => <dynamic>[]),
     ]);
 
     return {
       'assignments': results[0],
       'reports': results[1],
       'handlings': results[2],
+      'surveys': results[3],
     };
   }
 }
