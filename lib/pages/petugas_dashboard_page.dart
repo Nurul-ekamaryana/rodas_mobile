@@ -34,6 +34,8 @@ class _PetugasDashboardPageState extends State<PetugasDashboardPage> {
   List<dynamic> _reports = [];
   List<dynamic> _handlings = [];
   List<dynamic> _surveys = [];
+  List<dynamic> _roads = [];
+  String? _roadsError;
 
   @override
   void initState() {
@@ -64,6 +66,8 @@ class _PetugasDashboardPageState extends State<PetugasDashboardPage> {
         _reports = result['reports'] ?? [];
         _handlings = result['handlings'] ?? [];
         _surveys = result['surveys'] ?? [];
+        _roads = result['roads'] ?? [];
+        _roadsError = result['roadsError'] as String?;
       });
     } finally {
       if (mounted) setState(() => _isLoadingData = false);
@@ -122,7 +126,7 @@ class _PetugasDashboardPageState extends State<PetugasDashboardPage> {
         onOpenMap: () => setState(() => _selectedIndex = 1),
         onViewReports: () => setState(() => _selectedIndex = 3),
       ),
-      PetaTab(items: _allLaporan),
+      PetaTab(items: _allLaporan, roads: _roads, roadsError: _roadsError),
       PenugasanTab(
         items: _assignments,
         isLoading: _isLoadingData,
@@ -132,6 +136,7 @@ class _PetugasDashboardPageState extends State<PetugasDashboardPage> {
         items: _allLaporan,
         isLoading: _isLoadingData,
         onRefresh: _loadDashboardData,
+        onDeleteReport: _petugasService.deleteReport,
       ),
       ProfilTab(
         nama: nama,

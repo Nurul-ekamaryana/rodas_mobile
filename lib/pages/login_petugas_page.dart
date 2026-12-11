@@ -10,7 +10,7 @@ class LoginPetugasPage extends StatefulWidget {
 }
 
 class _LoginPetugasPageState extends State<LoginPetugasPage> {
-  final _usernameController = TextEditingController();
+  final _identifierController = TextEditingController();
   final _passwordController = TextEditingController();
   final _authService = AuthService();
 
@@ -31,7 +31,7 @@ class _LoginPetugasPageState extends State<LoginPetugasPage> {
     setState(() => _isLoading = true);
 
     final res = await _authService.loginPetugas(
-      username: _usernameController.text.trim(),
+      identifier: _identifierController.text.trim(),
       password: _passwordController.text,
     );
 
@@ -68,7 +68,7 @@ class _LoginPetugasPageState extends State<LoginPetugasPage> {
 
   @override
   void dispose() {
-    _usernameController.dispose();
+    _identifierController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -203,9 +203,9 @@ class _LoginPetugasPageState extends State<LoginPetugasPage> {
                                   height: 1, color: Color(0xFFEDF0F5)),
                               const SizedBox(height: 16),
 
-                              // Label & Field Username
+                              // Label & Field Email or Username
                               const Text(
-                                'Username',
+                                'Email atau Username',
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w600,
@@ -214,11 +214,13 @@ class _LoginPetugasPageState extends State<LoginPetugasPage> {
                               ),
                               const SizedBox(height: 7),
                               TextField(
-                                controller: _usernameController,
+                                controller: _identifierController,
                                 enabled: !_isBusy,
+                                keyboardType: TextInputType.emailAddress,
+                                autocorrect: false,
                                 textInputAction: TextInputAction.next,
                                 decoration: InputDecoration(
-                                  hintText: 'ID Petugas atau Username',
+                                  hintText: 'Masukkan email atau username',
                                   hintStyle: const TextStyle(
                                     fontSize: 13.5,
                                     color: Color(0xFF9CA3AF),

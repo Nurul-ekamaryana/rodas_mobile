@@ -22,7 +22,7 @@ static const String _webClientId =
   );
 
   Future<dynamic> loginPetugas({
-    required String username,
+    required String identifier,
     required String password,
   }) async {
     try {
@@ -30,7 +30,7 @@ static const String _webClientId =
         Uri.parse('$baseUrl/login'),
         headers: {'Accept': 'application/json'},
         body: {
-          'username': username,
+          'username': identifier,
           'password': password,
           'portal': 'mobile',
         },
@@ -89,12 +89,17 @@ static const String _webClientId =
     }
   }
 
-  Future<dynamic> _handleAuthResponse(http.Response response) async {
+Future<dynamic> _handleAuthResponse(http.Response response) async {
     final data = jsonDecode(response.body);
 
     if (response.statusCode == 200 && data['status'] == true) {
       final user = data['user'];
-      final String jabatan = (user['jabatan'] ?? '').toString().toLowerCase();
+      final String jabatan = (
+        user['jabatan'] ??
+        user['role']?['nama_jabatan'] ??
+        data['role'] ??
+        (user['id_jabatan']?.toString() == '2' ? 'petugas' : '')
+      ).toString().toLowerCase();
 
       if (jabatan != 'petugas') {
         return {

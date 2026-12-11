@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import '../core/theme/app_colors.dart';
 import 'survey_form_page.dart';
@@ -21,6 +23,7 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
   final TextEditingController _ipController =
       TextEditingController(text: 'http://192.168.100.18');
   final MapController _mapController = MapController();
+  final ImagePicker _picker = ImagePicker();
 
   http.Client? _streamClient;
   StreamSubscription<List<int>>? _streamSub;
@@ -35,19 +38,20 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
   Uint8List? _capturedImage;
   String? _capturedLocationLabel;
 
-  double? _neoLat;
-  double? _neoLng;
+  double? _currentLat;
+  double? _currentLng;
   int _satellites = 0;
-  String _locationStatus = 'Menghubungkan ke GPS NEO-6M...';
+  String _locationSource = 'Mencari...';
+  String _locationStatus = 'Mengambil lokasi GPS...';
   bool _isLoadingLocation = false;
 
   @override
   void initState() {
     super.initState();
-    _fetchNeo6mGps();
+    _fetchLocation();
     _gpsTimer = Timer.periodic(
-      const Duration(seconds: 5),
-      (_) => _fetchNeo6mGps(silent: true),
+      const Duration(seconds: 6),
+      (_) => _fetchLocation(silent: true),
     );
     _startMjpegStream();
   }
@@ -85,7 +89,7 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
       final request =
           http.Request('GET', Uri.parse('$_cleanBaseUrl:81/stream'));
       final response =
-          await client.send(request).timeout(const Duration(seconds: 8));
+          await client.send(request).timeout(const Duration(seconds: 5));
 
       if (response.statusCode != 200) {
         if (!mounted) return;
@@ -170,100 +174,178 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
       setState(() {
         _isConnecting = false;
         _streamError =
-            'Stream ESP32-CAM belum terhubung.\nPastikan Wi-Fi sama & IP benar.';
+            'ESP32-CAM offline.\nKamu tetap bisa foto pakai Kamera HP / Emulator.';
       });
     }
   }
 
-  Future<void> _fetchNeo6mGps({bool silent = false}) async {
+  Future<void> _fetchLocation({bool silent = false}) async {
     if (!silent) {
       setState(() {
         _isLoadingLocation = true;
-        _locationStatus = 'Membaca GPS NEO-6M...';
+        _locationStatus = 'Mengambil lokasi GPS...';
       });
     }
 
+    // 1. Coba GPS NEO-6M dari ESP32-CAM terlebih dahulu
     try {
       final res = await http
           .get(Uri.parse('$_cleanBaseUrl/gps'))
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 3));
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         final int sat = (data['satellites'] ?? 0) as int;
-
         if (data['valid'] == true) {
           final lat = (data['lat'] as num).toDouble();
           final lng = (data['lng'] as num).toDouble();
 
           if (!mounted) return;
           setState(() {
-            _neoLat = lat;
-            _neoLng = lng;
+            _currentLat = lat;
+            _currentLng = lng;
             _satellites = sat;
+            _locationSource = 'NEO-6M (Sat: $sat)';
             _locationStatus =
                 'Lat: ${lat.toStringAsFixed(6)}, Lng: ${lng.toStringAsFixed(6)}';
+            _isLoadingLocation = false;
           });
           _mapController.move(LatLng(lat, lng), 16);
-        } else {
-          if (!mounted) return;
-          setState(() {
-            _satellites = sat;
-            _locationStatus =
-                'Menunggu kunci satelit NEO-6M (Sat: $sat)';
-          });
+          return;
         }
-      } else {
-        if (!mounted) return;
-        setState(() =>
-            _locationStatus = 'Gagal baca /gps (HTTP ${res.statusCode})');
       }
-    } catch (_) {
+    } catch (_) {}
+
+    // 2. Fallback ke GPS HP / Emulator jika ESP32-CAM offline atau belum lock
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        if (!mounted) return;
+        setState(() {
+          _locationSource = 'GPS Nonaktif';
+          _locationStatus = 'Nyalakan GPS di perangkat / emulator.';
+        });
+        return;
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (!mounted) return;
+        setState(() {
+          _locationSource = 'Izin Ditolak';
+          _locationStatus = 'Izin lokasi HP ditolak.';
+        });
+        return;
+      }
+
+      Position? pos;
+      try {
+        pos = await Geolocator.getCurrentPosition(
+          timeLimit: const Duration(seconds: 6),
+        );
+      } catch (_) {
+        pos = await Geolocator.getLastKnownPosition();
+      }
+
+      if (pos == null) {
+        if (!mounted) return;
+        setState(() {
+          _locationSource = 'Menunggu';
+          _locationStatus = 'Lokasi HP/Emulator belum tersedia.';
+        });
+        return;
+      }
+
       if (!mounted) return;
-      setState(() => _locationStatus =
-          'ESP32-CAM /gps tidak merespons. Cek Wi-Fi & IP.');
+      setState(() {
+        _currentLat = pos!.latitude;
+        _currentLng = pos.longitude;
+        _satellites = 0;
+        _locationSource = 'GPS HP';
+        _locationStatus =
+            'Lat: ${pos.latitude.toStringAsFixed(6)}, Lng: ${pos.longitude.toStringAsFixed(6)}';
+      });
+      _mapController.move(LatLng(pos.latitude, pos.longitude), 16);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _locationStatus = 'Gagal mengambil lokasi: $e');
     } finally {
       if (mounted && !silent) setState(() => _isLoadingLocation = false);
     }
   }
 
+  Future<void> _captureFromDeviceCamera() async {
+    setState(() => _isCapturing = true);
+    try {
+      final XFile? photo = await _picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 85,
+        maxWidth: 1280,
+      );
+      if (photo == null) return;
+
+      final bytes = await photo.readAsBytes();
+      await _fetchLocation();
+
+      final lokasiLabel = _currentLat != null && _currentLng != null
+          ? '$_locationSource • Lat: ${_currentLat!.toStringAsFixed(6)}, Lng: ${_currentLng!.toStringAsFixed(6)}'
+          : _locationStatus;
+
+      if (!mounted) return;
+      setState(() {
+        _capturedImage = bytes;
+        _capturedLocationLabel = lokasiLabel;
+      });
+      _showMessage('Foto dari kamera perangkat berhasil diambil!');
+    } catch (e) {
+      _showMessage('Gagal membuka kamera perangkat: $e');
+    } finally {
+      if (mounted) setState(() => _isCapturing = false);
+    }
+  }
+
   Future<void> _captureSnapshot() async {
-    await _fetchNeo6mGps();
+    await _fetchLocation();
 
-    final lokasiSaatIni = _neoLat != null && _neoLng != null
-        ? 'Lat: ${_neoLat!.toStringAsFixed(6)}, Lng: ${_neoLng!.toStringAsFixed(6)} (Sat: $_satellites)'
-        : 'NEO-6M belum mengunci satelit (Sat: $_satellites)';
+    final lokasiLabel = _currentLat != null && _currentLng != null
+        ? '$_locationSource • Lat: ${_currentLat!.toStringAsFixed(6)}, Lng: ${_currentLng!.toStringAsFixed(6)}'
+        : _locationStatus;
 
+    // Jika live stream ESP32-CAM aktif, ambil langsung frame terakhir
     if (_liveFrame != null) {
       setState(() {
         _capturedImage = Uint8List.fromList(_liveFrame!);
-        _capturedLocationLabel = lokasiSaatIni;
+        _capturedLocationLabel = lokasiLabel;
       });
-      _showMessage(_neoLat != null
-          ? 'Foto & lokasi NEO-6M berhasil diambil!'
-          : 'Foto diambil, NEO-6M belum lock satelit.');
+      _showMessage('Foto & lokasi berhasil diambil!');
       return;
     }
 
+    // Coba /capture ESP32-CAM; jika tidak terhubung, otomatis buka kamera HP/Emulator
     setState(() => _isCapturing = true);
     try {
       final res = await http
           .get(Uri.parse('$_cleanBaseUrl/capture'))
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 3));
 
       if (res.statusCode == 200) {
         setState(() {
           _capturedImage = res.bodyBytes;
-          _capturedLocationLabel = lokasiSaatIni;
+          _capturedLocationLabel = lokasiLabel;
         });
-      } else {
-        _showMessage('Gagal mengambil foto (HTTP ${res.statusCode})');
+        _showMessage('Foto dari ESP32-CAM berhasil diambil!');
+        return;
       }
-    } catch (e) {
-      _showMessage('ESP32-CAM tidak merespons: $e');
-    } finally {
+    } catch (_) {} finally {
       if (mounted) setState(() => _isCapturing = false);
     }
+
+    // Fallback ke kamera emulator / HP
+    await _captureFromDeviceCamera();
   }
 
   void _showMessage(String msg) {
@@ -308,10 +390,10 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
   Widget build(BuildContext context) {
     final id = widget.assignment['id'] ?? '-';
     final status = (widget.assignment['status'] ?? 'assigned').toString();
-    final hasFix = _neoLat != null && _neoLng != null;
+    final hasFix = _currentLat != null && _currentLng != null;
     final isLive = _liveFrame != null;
     final mapCenter = hasFix
-        ? LatLng(_neoLat!, _neoLng!)
+        ? LatLng(_currentLat!, _currentLng!)
         : const LatLng(-6.5715, 107.7587);
 
     return Scaffold(
@@ -350,7 +432,7 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Kartu GPS NEO-6M & Peta
+            // Kartu GPS & Peta
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -372,7 +454,7 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Icon(
-                          Icons.satellite_alt_rounded,
+                          Icons.location_on_rounded,
                           size: 20,
                           color: hasFix
                               ? const Color(0xFF059669)
@@ -387,7 +469,7 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
                             Row(
                               children: [
                                 const Text(
-                                  'Lokasi GPS NEO-6M',
+                                  'Lokasi Survei',
                                   style: TextStyle(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w700,
@@ -403,7 +485,7 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: Text(
-                                    'Sat: $_satellites',
+                                    _locationSource,
                                     style: const TextStyle(
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w700,
@@ -426,10 +508,10 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
                       ),
                       IconButton(
                         onPressed:
-                            _isLoadingLocation ? null : () => _fetchNeo6mGps(),
+                            _isLoadingLocation ? null : () => _fetchLocation(),
                         icon: const Icon(Icons.refresh_rounded),
                         color: AppColors.navyHero,
-                        tooltip: 'Perbarui GPS NEO-6M',
+                        tooltip: 'Perbarui Lokasi',
                       ),
                     ],
                   ),
@@ -457,7 +539,7 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
                           MarkerLayer(
                             markers: [
                               Marker(
-                                point: LatLng(_neoLat!, _neoLng!),
+                                point: LatLng(_currentLat!, _currentLng!),
                                 width: 40,
                                 height: 40,
                                 child: const Icon(
@@ -476,7 +558,7 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
             ),
             const SizedBox(height: 14),
 
-            // Kartu Kamera ESP32-CAM
+            // Kartu Kamera
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -494,7 +576,7 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
                       const SizedBox(width: 8),
                       const Expanded(
                         child: Text(
-                          'Kamera ESP32-CAM',
+                          'Kamera ESP32-CAM / Perangkat',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -523,7 +605,7 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
                             ),
                             const SizedBox(width: 5),
                             Text(
-                              isLive ? 'LIVE' : 'OFFLINE',
+                              isLive ? 'ESP32 LIVE' : 'OFFLINE',
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
@@ -561,7 +643,7 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
                         child: ElevatedButton(
                           onPressed: () {
                             _startMjpegStream();
-                            _fetchNeo6mGps();
+                            _fetchLocation();
                           },
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.accentBlue,
@@ -598,6 +680,26 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.navyHero,
                         foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 42,
+                    child: OutlinedButton.icon(
+                      onPressed:
+                          _isCapturing ? null : _captureFromDeviceCamera,
+                      icon: const Icon(Icons.phone_android_rounded, size: 18),
+                      label: const Text(
+                        'Pakai Kamera HP / Emulator',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.navyHero,
+                        side: const BorderSide(color: AppColors.cardBorder),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -653,7 +755,7 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Lokasi Foto (NEO-6M):\n$_capturedLocationLabel',
+                                'Lokasi Foto:\n$_capturedLocationLabel',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: AppColors.textPrimary,
@@ -675,8 +777,8 @@ class _AssignmentCameraPageState extends State<AssignmentCameraPage> {
                               builder: (_) => SurveyFormPage(
                                 assignment: widget.assignment,
                                 imageBytes: _capturedImage!,
-                                neoLat: _neoLat,
-                                neoLng: _neoLng,
+                                neoLat: _currentLat,
+                                neoLng: _currentLng,
                                 satellites: _satellites,
                               ),
                             ),

@@ -5,8 +5,15 @@ import '../../core/theme/app_colors.dart';
 
 class PetaTab extends StatefulWidget {
   final List<dynamic> items;
+  final List<dynamic> roads;
+  final String? roadsError;
 
-  const PetaTab({super.key, this.items = const []});
+  const PetaTab({
+    super.key,
+    this.items = const [],
+    this.roads = const [],
+    this.roadsError,
+  });
 
   @override
   State<PetaTab> createState() => _PetaTabState();
@@ -18,7 +25,7 @@ class _PetaTabState extends State<PetaTab> {
 
   String _selectedCondition = 'semua';
   bool _showLaporan = true;
-  double _currentZoom = 12.0;
+  double _currentZoom = 9.0;
 
   @override
   void dispose() {
@@ -46,11 +53,14 @@ class _PetaTabState extends State<PetaTab> {
     final q = _searchController.text.trim().toLowerCase();
 
     return widget.items.where((item) {
-      final lat = double.tryParse((item['latitude'] ?? item['lat'] ?? '').toString());
-      final lng = double.tryParse((item['longitude'] ?? item['lng'] ?? '').toString());
+      final lat =
+          double.tryParse((item['latitude'] ?? item['lat'] ?? '').toString());
+      final lng =
+          double.tryParse((item['longitude'] ?? item['lng'] ?? '').toString());
       if (lat == null || lng == null) return false;
 
-      final cond = (item['condition'] ?? item['kondisi'] ?? '').toString().toLowerCase();
+      final cond =
+          (item['condition'] ?? item['kondisi'] ?? '').toString().toLowerCase();
       if (_selectedCondition != 'semua' && cond != _selectedCondition) {
         return false;
       }
@@ -68,6 +78,48 @@ class _PetaTabState extends State<PetaTab> {
 
       return true;
     }).toList();
+  }
+
+  List<dynamic> get _filteredRoads {
+    final q = _searchController.text.trim().toLowerCase();
+
+    return widget.roads.where((feature) {
+      if (feature is! Map) return false;
+      final properties = feature['properties'];
+      if (properties is! Map) return false;
+
+      final condition =
+          (properties['condition'] ?? '').toString().toLowerCase();
+      if (_selectedCondition != 'semua' && condition != _selectedCondition) {
+        return false;
+      }
+
+      if (q.isEmpty) return true;
+      final text = [
+        properties['NO_RUAS_1'],
+        properties['NM_RUAS_1'],
+      ].whereType<Object>().join(' ').toLowerCase();
+      return text.contains(q);
+    }).toList();
+  }
+
+  List<LatLng> _roadPoints(dynamic feature) {
+    if (feature is! Map || feature['geometry'] is! Map) return [];
+    final geometry = feature['geometry'] as Map;
+    if (geometry['type'] != 'LineString' || geometry['coordinates'] is! List) {
+      return [];
+    }
+
+    final coordinates = geometry['coordinates'] as List;
+    final points = <LatLng>[];
+    for (final coordinate in coordinates) {
+      if (coordinate is! List || coordinate.length < 2) continue;
+      final longitude = double.tryParse(coordinate[0].toString());
+      final latitude = double.tryParse(coordinate[1].toString());
+      if (latitude == null || longitude == null) continue;
+      points.add(LatLng(latitude, longitude));
+    }
+    return points.length >= 2 ? points : [];
   }
 
   void _showItemDetail(dynamic item) {
@@ -115,6 +167,7 @@ class _PetaTabState extends State<PetaTab> {
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredItems;
+    final filteredRoads = _filteredRoads;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -178,8 +231,7 @@ class _PetaTabState extends State<PetaTab> {
                               value: 'rusak_ringan',
                               child: Text('Rusak Ringan')),
                           DropdownMenuItem(
-                              value: 'rusak_berat',
-                              child: Text('Rusak Berat')),
+                              value: 'rusak_berat', child: Text('Rusak Berat')),
                         ],
                         onChanged: (v) {
                           if (v != null) {
@@ -226,14 +278,31 @@ class _PetaTabState extends State<PetaTab> {
                           'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                       userAgentPackageName: 'com.pupr.rodas_mobile',
                     ),
+                    PolylineLayer(
+                      polylines: filteredRoads
+                          .map((feature) {
+                            final properties =
+                                (feature as Map)['properties'] as Map;
+                            final condition =
+                                (properties['condition'] ?? '').toString();
+                            return Polyline(
+                              points: _roadPoints(feature),
+                              color: _conditionColor(condition),
+                              strokeWidth: 3,
+                            );
+                          })
+                          .where((line) => line.points.length >= 2)
+                          .toList(),
+                    ),
                     MarkerLayer(
                       markers: filtered.map((item) {
                         final lat = double.parse(
                             (item['latitude'] ?? item['lat']).toString());
                         final lng = double.parse(
                             (item['longitude'] ?? item['lng']).toString());
-                        final cond = (item['condition'] ?? item['kondisi'] ?? '')
-                            .toString();
+                        final cond =
+                            (item['condition'] ?? item['kondisi'] ?? '')
+                                .toString();
                         final color = _conditionColor(cond);
 
                         return Marker(
@@ -301,6 +370,15 @@ class _PetaTabState extends State<PetaTab> {
             ),
           ),
           const SizedBox(height: 12),
+
+          if (widget.roadsError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Jaringan jalan gagal dimuat: ${widget.roadsError}',
+                style: const TextStyle(color: Colors.red, fontSize: 12),
+              ),
+            ),
 
           // Legenda Kondisi
           Container(

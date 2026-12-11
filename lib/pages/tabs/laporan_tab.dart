@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../report_detail_page.dart';
 
 class LaporanTab extends StatelessWidget {
   final List<dynamic> items;
   final bool isLoading;
   final Future<void> Function() onRefresh;
+  final Future<void> Function(int id) onDeleteReport;
 
   const LaporanTab({
     super.key,
     required this.items,
     required this.isLoading,
     required this.onRefresh,
+    required this.onDeleteReport,
   });
 
   Color _statusBgColor(String status) {
@@ -88,115 +91,142 @@ class LaporanTab extends StatelessWidget {
                 final description = (item['description'] ?? '').toString();
                 final lat = item['latitude'] ?? item['lat'];
                 final lng = item['longitude'] ?? item['lng'];
-                final coord =
-                    (lat != null && lng != null) ? '$lat, $lng' : '-';
+                final coord = (lat != null && lng != null) ? '$lat, $lng' : '-';
                 final status = (item['verification_status'] ??
                         item['status_verifikasi'] ??
                         item['status'] ??
                         'pending')
                     .toString();
-                final date =
-                    (item['surveyed_at'] ?? item['created_at'] ?? '')
-                        .toString();
+                final date = (item['surveyed_at'] ?? item['created_at'] ?? '')
+                    .toString();
 
-                return Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
+                return Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.cardBorder),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                    onTap: () async {
+                      final deleted = await Navigator.of(context).push<bool>(
+                        MaterialPageRoute<bool>(
+                          builder: (_) => ReportDetailPage(
+                            report: Map<String, dynamic>.from(item as Map),
+                            onDeleteReport: onDeleteReport,
+                          ),
+                        ),
+                      );
+                      if (deleted == true) await onRefresh();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.cardBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Text(
-                              '#$id • $damageType',
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '#$id • $damageType',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _statusBgColor(status),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  status,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: _statusTextColor(status),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              _InfoBadge(
+                                icon: Icons.warning_amber_rounded,
+                                text: 'Kondisi: $condition',
+                              ),
+                              _InfoBadge(
+                                icon: Icons.speed,
+                                text: 'Keparahan: $severity',
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.location_on_outlined,
+                                size: 15,
+                                color: AppColors.textMuted,
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  coord,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (description.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              description,
                               style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5,
                                 color: AppColors.textPrimary,
                               ),
                             ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _statusBgColor(status),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              status,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: _statusTextColor(status),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          _InfoBadge(
-                            icon: Icons.warning_amber_rounded,
-                            text: 'Kondisi: $condition',
-                          ),
-                          _InfoBadge(
-                            icon: Icons.speed,
-                            text: 'Keparahan: $severity',
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.location_on_outlined,
-                            size: 15,
-                            color: AppColors.textMuted,
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              coord,
+                          ],
+                          if (date.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              date,
                               style: const TextStyle(
-                                fontSize: 12,
+                                fontSize: 11,
                                 color: AppColors.textMuted,
                               ),
                             ),
+                          ],
+                          const SizedBox(height: 8),
+                          const Align(
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              'Lihat detail  ›',
+                              style: TextStyle(
+                                color: AppColors.accentBlue,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ],
                       ),
-                      if (description.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          description,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ],
-                      if (date.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          date,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
                 );
               },
